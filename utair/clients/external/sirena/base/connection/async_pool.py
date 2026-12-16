@@ -180,6 +180,8 @@ class AsyncConnectionPool:
             conn = self._pool[0]
             if not conn.connected:
                 self._pool.popleft()
+                # Соединение могла закрыть другая сторона - освобождаем сокет
+                conn.abort()
             else:
                 self._pool.rotate(-1)
 

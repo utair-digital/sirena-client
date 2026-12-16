@@ -161,11 +161,9 @@ class AsyncClient(BaseClient):
     # noinspection PyMethodMayBeStatic
     async def _read_header(self, connection: AsyncConnection) -> bytes:
         """ Читаем заголовок """
-        header: bytes = await connection.read(Header.size)
-        if not header:
-            raise SirenaEmptyResponse()
+        header: bytes = await self._read_chunk(connection, Header.size)
         while len(header) < Header.size:
-            header += await connection.read(Header.size - len(header))
+            header += await self._read_chunk(connection, Header.size - len(header))
         return header
 
     async def _read_body(self, r: ResponseABC, connection: AsyncConnection) -> bytes:
@@ -173,10 +171,23 @@ class AsyncClient(BaseClient):
         data: bytes = b''
         # Читаем из стрима по всему размеру
         while r.body_len > 0:
-            chunk = await connection.read(min(r.body_len, self.read_chunk_size))
+            chunk = await self._read_chunk(connection, min(r.body_len, self.read_chunk_size))
             data += chunk
             r.body_len -= len(chunk)
         return data
+
+    # noinspection PyMethodMayBeStatic
+    async def _read_chunk(self, connection: AsyncConnection, size: int) -> bytes:
+        """
+        Читаем кусок ответа
+        Пустой кусок означает, что сирена закрыла соединение: закрываем его со своей стороны,
+        чтобы оно не вернулось в пул, и сообщаем об ошибке
+        """
+        chunk: bytes = await connection.read(size)
+        if not chunk:
+            await connection.disconnect()
+            raise SirenaEmptyResponse()
+        return chunk
 
     async def __aenter__(self) -> "AsyncClient":
         await self.connect(ignore=False)
