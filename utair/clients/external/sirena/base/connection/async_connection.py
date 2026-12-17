@@ -25,6 +25,10 @@ class AsyncConnection:
             return False
         if self.writer.is_closing():
             return False
+        if self.reader.at_eof():
+            # Другая сторона закрыла соединение (например, по простою):
+            # писать в него уже бессмысленно, ответа не будет
+            return False
         return True
 
     async def write(self, data: bytes):
@@ -67,12 +71,24 @@ class AsyncConnection:
         raise ConnectionError(f'Can not get connection to {self.host}:{self.port}')
 
     async def disconnect(self):
-        if not self.connected:
+        writer = self.abort()
+        if writer is None:
             return
         try:
-            self.writer.close()
-            await self.writer.wait_closed()
+            await writer.wait_closed()
         except:     # noqa
             pass
-        self.writer = None
-        self.reader = None
+
+    def abort(self) -> Optional[asyncio.StreamWriter]:
+        """
+        Закрывает соединение, не дожидаясь завершения закрытия
+        Возвращает закрываемый writer, если соединение было открыто
+        """
+        writer, self.writer, self.reader = self.writer, None, None
+        if writer is None:
+            return None
+        try:
+            writer.close()
+        except:     # noqa
+            pass
+        return writer
